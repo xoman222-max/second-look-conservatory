@@ -2,6 +2,7 @@
 // follows the cursor, and the keyboard reticle (arrows + Enter, H/M/P).
 
 import { PANEL_W, PANEL_H } from "./props.js";
+import { LENS_SPECTRA } from "./scenes-data.js";
 
 export class Input {
   constructor({ leftCanvas, rightCanvas, lensCanvas, stage, onGuess, onKey }) {
@@ -11,6 +12,9 @@ export class Input {
     this.onGuess = onGuess;
     this.onKey = onKey;
     this.lensOn = false;
+    this.lensSpectrum = 0;      // index into LENS_SPECTRA; L cycles it
+    this.signature = null;      // the forger's signature slip {x, y}
+    this.signatureLens = -1;    // spectrum under which it glints
     this.reticle = null;        // { side, x, y } in panel coordinates
     this.pointer = null;        // last pointer spot, for the lens
     this.bindPointer(leftCanvas, "left");
@@ -50,6 +54,14 @@ export class Input {
     else this.updateLens();
   }
 
+  // Cycle Moonlight → Amber → Violet. Returns the new spectrum.
+  cycleSpectrum() {
+    this.lensSpectrum = (this.lensSpectrum + 1) % LENS_SPECTRA.length;
+    if (!this.lensOn) this.setLens(true);
+    else this.updateLens();
+    return LENS_SPECTRA[this.lensSpectrum];
+  }
+
   // The lens is a 2.2x copy of the panel pixels under the cursor,
   // rings and all — drawn from the live canvas each move.
   updateLens() {
@@ -62,10 +74,38 @@ export class Input {
     this.lens.style.left = `${this.pointer.clientX - stageRect.left - size / 2}px`;
     this.lens.style.top = `${this.pointer.clientY - stageRect.top - size / 2}px`;
     const ctx = this.lens.getContext("2d");
+    const spectrum = LENS_SPECTRA[this.lensSpectrum];
     ctx.clearRect(0, 0, size, size);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(source, x - half, y - half, half * 2, half * 2, 0, 0, size, size);
-    ctx.strokeStyle = "rgba(255,209,102,0.9)";
+    // Spectrum tint: each forger's signature slip glints only under
+    // their own spectrum, as a gold sparkle inside the lens.
+    ctx.fillStyle = spectrum.tint;
+    ctx.fillRect(0, 0, size, size);
+    if (this.signature && this.lensSpectrum === this.signatureLens) {
+      const sx = ((this.signature.x - (x - half)) / (half * 2)) * size;
+      const sy = ((this.signature.y - (y - half)) / (half * 2)) * size;
+      if (sx > -20 && sx < size + 20 && sy > -20 && sy < size + 20) {
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.fillStyle = "#ffe27a";
+        ctx.shadowColor = "#ffd166";
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const r = i % 2 ? 7 : 19;
+          ctx[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.font = "bold 14px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = spectrum.ring;
+    ctx.fillText(`${spectrum.name} lens · L cycles`, size / 2, size - 30);
+    ctx.strokeStyle = spectrum.ring;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(size / 2 - 14, size / 2); ctx.lineTo(size / 2 + 14, size / 2);

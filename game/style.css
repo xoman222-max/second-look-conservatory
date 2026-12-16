@@ -157,17 +157,18 @@ body {
 .big-btn.primary { background: linear-gradient(180deg, #ffe08a, #f2c14e); color: #3a2703; }
 
 .level-grid {
-  display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px;
-  width: min(1020px, 100%);
+  display: grid; grid-template-columns: repeat(8, 1fr); gap: 7px;
+  width: min(1080px, 100%);
 }
 .level-node {
-  border-radius: 16px; padding: 7px 8px 6px; text-align: center;
-  display: flex; flex-direction: column; gap: 2px; align-items: center;
+  border-radius: 14px; padding: 5px 5px 4px; text-align: center;
+  display: flex; flex-direction: column; gap: 1px; align-items: center;
 }
-.level-node .lv-num { font-size: 12px; letter-spacing: 2px; color: var(--ink-dim); }
-.level-node .lv-name { font-size: 14.5px; line-height: 1.15; min-height: 33px; }
-.level-node .lv-stars { font-size: 17px; color: var(--gold); letter-spacing: 2px; }
-.level-node .lv-meta { font-size: 12.5px; font-weight: normal; color: var(--ink-dim); }
+.level-node .lv-num { font-size: 10.5px; letter-spacing: 1.5px; color: var(--ink-dim); }
+.level-node .lv-name { font-size: 13px; line-height: 1.12; min-height: 29px; }
+.level-node .lv-stars { font-size: 14px; color: var(--gold); letter-spacing: 2px; }
+.level-node .lv-meta { font-size: 11.5px; font-weight: normal; color: var(--ink-dim); }
+.accuse-verdict { font-size: 18px; color: var(--gold-2); }
 .level-node:disabled { opacity: .42; cursor: default; }
 .level-node.current { border-color: var(--gold-2); box-shadow: 0 0 0 2px rgba(255,224,138,.5); }
 
@@ -180,8 +181,8 @@ body {
 
 /* ---------- wing progress strip ---------- */
 #wing-strip {
-  display: flex; align-items: center; gap: 7px; padding-top: 12px;
-  font-size: 13px; color: var(--ink-dim);
+  display: flex; align-items: center; gap: 3px; padding-top: 12px;
+  font-size: 11px; color: var(--ink-dim);
 }
 #wing-strip .strip-label { letter-spacing: 2px; font-weight: bold; margin-right: 4px; }
 .wing-dot {

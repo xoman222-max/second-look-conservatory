@@ -2,7 +2,7 @@
 // loop, toolbar wiring, and deterministic ?shot= demo states used for
 // the entry screenshots (real renders of this same code).
 
-import { SCENES } from "./scenes-data.js";
+import { SCENES, FORGERS, PLATE_COUNT, TOTAL_SLIPS } from "./scenes-data.js";
 import { buildScene, leftProps, mutatedProps } from "./props.js";
 import { paintPanel, paintFoundRings, paintHintRing, paintReticle, paintMissMark } from "./render-scene.js";
 import { MODES, Round, loadSave, storeSave, dailySeed } from "./state.js";
@@ -29,7 +29,7 @@ const game = {
   chainCycle: 0,
   resultTimer: null,
   lastTickSecond: -1,
-  sceneLabel: "Moonlit glasshouse · spot the difference",
+  sceneLabel: `${PLATE_COUNT} plates · ${TOTAL_SLIPS} forger's slips · name the forger`,
 };
 
 const input = new Input({
@@ -40,19 +40,20 @@ const input = new Input({
     unlockAudio();
     if (key === "h") useHint();
     else if (key === "m") toggleLens();
+    else if (key === "l") cycleLensSpectrum();
     else if (key === "p" || key === "escape") togglePause();
   },
 });
 
 function sceneLabelFor(scene, index) {
-  const daily = game.modeId === "daily" ? ` · Daily ${dailySeed().label}` : "";
+  const daily = game.modeId === "daily" ? ` · Daily ${dailySeed(new Date(), SCENES.length).label}` : "";
   const chain = game.modeId === "blitz" ? ` · Chain ×${game.chainCleared}` : "";
-  return `Wing ${index + 1} · ${scene.wing} — ${scene.name} · ${MODES[game.modeId].name}${daily}${chain}`;
+  return `Plate ${index + 1}/${PLATE_COUNT} · ${scene.wing} — ${scene.name} · ${scene.diffs} slips · ${MODES[game.modeId].name}${daily}${chain}`;
 }
 
 function renderWingStrip() {
   const strip = $("wing-strip");
-  strip.innerHTML = `<span class="strip-label">WINGS</span>` + SCENES.map((s, i) => {
+  strip.innerHTML = `<span class="strip-label">PLATES</span>` + SCENES.map((s, i) => {
     const stars = game.save.stars[s.id] || 0;
     const cls = i === game.levelIndex ? "current"
       : stars > 0 ? "cleared" : i >= game.save.unlocked ? "locked" : "";
@@ -67,9 +68,11 @@ function startRound(levelIndex, { carryScore = 0, carrySeconds = null, seedOverr
   const scene = SCENES[levelIndex];
   const mode = MODES[game.modeId];
   let seed = seedOverride;
-  if (mode.daily && !seed) seed = `${dailySeed().seed}-${scene.id}`;
+  if (mode.daily && !seed) seed = `${dailySeed(new Date(), SCENES.length).seed}-${scene.id}`;
   if (mode.chain && game.chainCycle > 0) seed = `${scene.seed}-cycle${game.chainCycle}`;
   game.built = buildScene(scene, levelIndex, seed);
+  input.signature = game.built.signature;
+  input.signatureLens = game.built.forger.lens;
   game.leftList = leftProps(game.built);
   game.rightList = mutatedProps(game.built);
   game.round = new Round({ mode, scene, built: game.built, carryScore, carrySeconds });
@@ -89,8 +92,10 @@ function guess(side, x, y) {
   const result = round.guess(x, y, now);
   if (result === "found") {
     sfx.found(round.streak);
-    showToast(round.left === 0 ? "✦ That's the last one!" :
-      `✓ Found! ${round.left} left${round.streak >= 3 ? ` · streak 🔥${round.streak}` : ""}`);
+    showToast(round.lastFound && round.lastFound.signature
+      ? `🕵 The forger's signature slip! ${round.left} left`
+      : round.left === 0 ? "✦ That's the last one!"
+      : `✓ Found! ${round.left} left${round.streak >= 3 ? ` · streak 🔥${round.streak}` : ""}`);
     if (round.over && round.won) onRoundWon();
   } else if (result === "miss") {
     sfx.miss();
@@ -129,15 +134,29 @@ function onRoundWon() {
   game.save.unlocked = Math.min(SCENES.length, Math.max(game.save.unlocked, game.levelIndex + 2));
   storeSave(game.save);
   if (wasLocked && game.levelIndex + 1 < SCENES.length) setTimeout(() => sfx.unlock(), 650);
-  game.resultTimer = setTimeout(() => {
-    showResults({
-      round, scene, bonus, chainInfo: null,
-      hasNext: game.levelIndex + 1 < SCENES.length,
-      onNext: () => { sfx.click(); startRound(game.levelIndex + 1); },
-      onReplay: () => { sfx.click(); startRound(game.levelIndex); },
-      onMap: () => openMap(),
-    });
-  }, 950);
+  const forger = game.built.forger;
+  const showWon = (accusation) => showResults({
+    round, scene, bonus, chainInfo: null,
+    hasNext: game.levelIndex + 1 < SCENES.length,
+    onNext: () => { sfx.click(); startRound(game.levelIndex + 1); },
+    onReplay: () => { sfx.click(); startRound(game.levelIndex); },
+    onMap: () => openMap(),
+    forger, accusation,
+    onAccuse: (forgerId) => {
+      const picked = FORGERS.find((f) => f.id === forgerId);
+      const correct = forgerId === forger.id;
+      if (correct) {
+        round.score += 500;
+        game.save.forgersCaught = game.save.forgersCaught || {};
+        game.save.forgersCaught[forger.id] = true;
+        if (round.score > (game.save.best[scene.id] || 0)) game.save.best[scene.id] = round.score;
+        storeSave(game.save);
+        sfx.win();
+      } else sfx.miss();
+      showWon({ correct, name: picked ? picked.name : forgerId });
+    },
+  });
+  game.resultTimer = setTimeout(() => showWon(null), 950);
 }
 
 function onRoundLost() {
@@ -178,7 +197,14 @@ function toggleLens() {
   const on = !input.lensOn;
   input.setLens(on);
   $("btn-lens").setAttribute("aria-pressed", String(on));
-  showToast(on ? "🔍 Magnifier on — hover a picture" : "Magnifier off");
+  showToast(on ? "🔍 Magnifier on — hover a picture, L cycles spectrum" : "Magnifier off");
+}
+
+function cycleLensSpectrum() {
+  unlockAudio();
+  const spectrum = input.cycleSpectrum();
+  $("btn-lens").setAttribute("aria-pressed", "true");
+  showToast(`🔍 ${spectrum.name} lens — a signature slip glints under its forger's spectrum`);
 }
 
 function togglePause() {
@@ -210,8 +236,8 @@ function pickMode(modeId) {
   game.modeId = modeId;
   resetChain();
   if (modeId === "daily") {
-    startRound(dailySeed().sceneIndex);
-    showToast(`🌱 Daily Seedling · ${dailySeed().label}`);
+    startRound(dailySeed(new Date(), SCENES.length).sceneIndex);
+    showToast(`🌱 Daily Seedling · ${dailySeed(new Date(), SCENES.length).label}`);
   } else if (modeId === "blitz") {
     startRound(0);
     showToast("⚡ Blitz Chain — clear wings to bank time!");
@@ -296,17 +322,17 @@ function frame(nowMs) {
 function demoState(shot) {
   game.demo = true;
   const plans = {
-    cover:  { level: 6,  found: 4, score: 1450, streak: 4, timeLeft: 196, hints: 2 },
-    scene2: { level: 8,  found: 4, score: 1780, streak: 3, timeLeft: 214, hints: 3 },
-    late:   { level: 11, found: 5, score: 2640, streak: 5, timeLeft: 168, hints: 1, hint: true },
+    cover:  { level: 11, found: 6, score: 2450, streak: 4, timeLeft: 296, hints: 2 },
+    scene2: { level: 23, found: 7, score: 3180, streak: 3, timeLeft: 364, hints: 3 },
+    late:   { level: 31, found: 9, score: 4640, streak: 5, timeLeft: 268, hints: 1, hint: true },
   };
   if (shot === "map") {
-    game.save = { unlocked: 12, stars: {}, best: {} };
+    game.save = { unlocked: 32, stars: {}, best: {}, forgersCaught: { vera: true, casper: true, mabel: true } };
     SCENES.forEach((s, i) => {
-      if (i < 9) game.save.stars[s.id] = [3, 3, 2, 3, 2, 3, 2, 1, 2][i];
-      if (i < 9) game.save.best[s.id] = 900 + i * 173;
+      if (i < 24) game.save.stars[s.id] = [3, 3, 2, 3, 2, 3, 2, 1][i % 8];
+      if (i < 24) game.save.best[s.id] = 900 + i * 173;
     });
-    startRound(6);
+    startRound(11);
     game.demo = true;
     const r = game.round;
     game.built.diffs.slice(0, 4).forEach((d) => r.found.add(d.id));
@@ -317,19 +343,22 @@ function demoState(shot) {
     return;
   }
   const plan = plans[shot] || plans.cover;
-  game.save = { unlocked: plan.level + 1, stars: {}, best: {} };
+  game.save = { unlocked: plan.level + 1, stars: {}, best: {}, forgersCaught: {} };
   SCENES.forEach((s, i) => { if (i < plan.level) game.save.stars[s.id] = i % 3 === 2 ? 2 : 3; });
   startRound(plan.level);
   game.demo = true;
   const r = game.round;
-  game.built.diffs.slice(0, plan.found).forEach((d) => r.found.add(d.id));
+  // Leave the signature slip unfound so the lens glint has a target.
+  game.built.diffs.filter((d) => !d.signature).slice(0, plan.found)
+    .forEach((d) => r.found.add(d.id));
   r.score = plan.score;
   r.streak = plan.streak;
   r.bestStreak = plan.streak;
   r.timeLeft = plan.timeLeft;
   r.hintsLeft = plan.hints;
   if (plan.hint) {
-    r.hintDiff = game.built.diffs[plan.found];
+    r.hintDiff = game.built.diffs.find((d) => !r.found.has(d.id) && !d.signature)
+      || game.built.diffs[plan.found];
     r.hintUntil = Infinity;
     input.reticle = { side: "right", x: r.hintDiff.x, y: r.hintDiff.y };
   }
@@ -338,17 +367,21 @@ function demoState(shot) {
   if (shot === "late") placeDemoLens();
 }
 
-// Park the magnifier over an unfound difference for the late screenshot.
+// Park the magnifier over the forger's signature slip, under its own
+// spectrum so the glint shows, for the late screenshot.
 function placeDemoLens() {
-  const target = game.built.diffs[7] || game.built.diffs[game.built.diffs.length - 1];
+  const target = game.built.signature || game.built.diffs[7];
+  input.lensSpectrum = game.built.forger.lens;
   const rect = rightCanvas.getBoundingClientRect();
   const stageRect = $("stage").getBoundingClientRect();
   input.setLens(true);
   $("btn-lens").setAttribute("aria-pressed", "true");
   input.pointer = {
     side: "right", x: target.x, y: target.y,
-    clientX: rect.left + (target.x / 600) * rect.width,
-    clientY: rect.top + (target.y / 450) * rect.height,
+    clientX: Math.min(rect.left + (target.x / 600) * rect.width,
+                      window.innerWidth - 124),
+    clientY: Math.max(rect.top + (target.y / 450) * rect.height,
+                      stageRect.top + 116),
   };
   void stageRect;
   draw(2.4);

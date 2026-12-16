@@ -16,8 +16,8 @@ export const MODES = {
   },
   blitz: {
     id: "blitz", name: "Blitz Chain", icon: "⚡",
-    blurb: "100 seconds on the clock. Clear a wing to bank +35 seconds and roll straight into the next — how far can the chain run?",
-    hints: 2, timed: true, mistakeSeconds: 5, chain: true, startSeconds: 100, bonusSeconds: 35,
+    blurb: "150 seconds on the clock. Clear a plate to bank +60 seconds and roll straight into the next — how far can the chain run?",
+    hints: 2, timed: true, mistakeSeconds: 5, chain: true, startSeconds: 150, bonusSeconds: 60,
   },
   daily: {
     id: "daily", name: "Daily Seedling", icon: "🌱",
@@ -31,18 +31,19 @@ export function loadSave() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const save = JSON.parse(raw);
-      if (save && typeof save === "object") return { unlocked: 1, stars: {}, best: {}, ...save };
+      if (save && typeof save === "object")
+        return { unlocked: 1, stars: {}, best: {}, forgersCaught: {}, ...save };
     }
   } catch { /* private mode etc. — play unsaved */ }
-  return { unlocked: 1, stars: {}, best: {} };
+  return { unlocked: 1, stars: {}, best: {}, forgersCaught: {} };
 }
 export function storeSave(save) {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* unsaved */ }
 }
 
-export function dailySeed(date = new Date()) {
+export function dailySeed(date = new Date(), plateCount = 32) {
   const y = date.getFullYear(), m = date.getMonth() + 1, d = date.getDate();
-  return { seed: `daily-${y}-${m}-${d}`, sceneIndex: (y * 372 + m * 31 + d) % 12,
+  return { seed: `daily-${y}-${m}-${d}`, sceneIndex: (y * 372 + m * 31 + d) % plateCount,
            label: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}` };
 }
 
@@ -87,6 +88,7 @@ export class Round {
     if (nearest && nearestDist <= nearest.r + 12) {
       if (this.found.has(nearest.id)) return "already";
       this.found.add(nearest.id);
+      this.lastFound = nearest;
       this.streak++;
       this.bestStreak = Math.max(this.bestStreak, this.streak);
       this.lastFoundAt = now;

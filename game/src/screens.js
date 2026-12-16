@@ -3,6 +3,7 @@
 // the results card. Each takes callbacks; main.js owns the game flow.
 
 import { MODES, formatClock } from "./state.js";
+import { FORGERS, PLATE_COUNT, TOTAL_SLIPS } from "./scenes-data.js";
 
 const overlay = () => document.getElementById("overlay");
 
@@ -26,11 +27,16 @@ export function showMenu({ save, scenes, onMode, onMap }) {
   const totalStars = Object.values(save.stars).reduce((a, b) => a + b, 0);
   const o = openCard(`
     <h2>✿ Second Look Conservatory</h2>
-    <h3>Twelve moonlit wings, each pictured twice — and never quite the same twice.</h3>
-    <p>Compare the two pictures and click every difference you can find, on either
-       panel. A ring marks each one you catch; the golden pill counts what is left.
-       You have earned <strong>${totalStars} ★</strong> and unlocked
-       <strong>${save.unlocked} of ${scenes.length}</strong> wings so far.</p>
+    <h3>${PLATE_COUNT} plates, ${TOTAL_SLIPS} forger's slips — name the forger hiding in every picture.</h3>
+    <p>Each plate is pictured twice, and between the two looks one of
+       <strong>${FORGERS.length} forgers</strong> slipped in their changes. Click every
+       difference on either panel; the golden pill counts what is left. One slip per
+       plate is the forger's signature — it glints under the right
+       <strong>lens spectrum</strong> (Moonlight, Amber or Violet; press L to cycle).
+       Clear a plate, then <strong>name its forger</strong> for a bounty.
+       You have earned <strong>${totalStars} ★</strong>, unlocked
+       <strong>${save.unlocked} of ${scenes.length}</strong> plates and unmasked
+       <strong>${Object.keys(save.forgersCaught || {}).length} of ${FORGERS.length}</strong> forgers.</p>
     <div class="mode-row">
       ${Object.values(MODES).map((m) => `
         <button type="button" class="mode-btn" data-mode="${m.id}">
@@ -39,15 +45,15 @@ export function showMenu({ save, scenes, onMode, onMap }) {
     </div>
     <button type="button" class="big-btn" data-act="map">✦ Open the Conservatory Map</button>
     <p style="font-size:14px;color:var(--ink-dim)">
-      Keyboard: arrows move the reticle, Enter marks, H hint, M magnifier, P pause.</p>`);
+      Keyboard: arrows move the reticle, Enter marks, H hint, M magnifier,
+      L lens spectrum, P pause. 9 slip tricks · 4 modes · 32 plates · 427 slips.</p>`);
   wire(o, ".mode-btn", (d) => onMode(d.mode));
   wire(o, "[data-act='map']", () => onMap());
 }
 
 export function showMap({ save, scenes, mode, currentIndex, onPick, onMode, onBack }) {
   const o = openCard(`
-    <h2>✦ The Conservatory Map</h2>
-    <h3>Playing: ${MODES[mode].icon} ${MODES[mode].name} — pick a wing</h3>
+    <h3>✦ The Conservatory Map — ${PLATE_COUNT} plates, ${TOTAL_SLIPS} slips · Playing: ${MODES[mode].icon} ${MODES[mode].name}</h3>
     <div class="mode-row" style="gap:8px">
       ${Object.values(MODES).map((m) => `
         <button type="button" class="big-btn ${m.id === mode ? "primary" : ""}"
@@ -61,7 +67,7 @@ export function showMap({ save, scenes, mode, currentIndex, onPick, onMode, onBa
         return `
         <button type="button" class="level-node ${i === currentIndex ? "current" : ""}"
                 data-level="${i}" ${locked ? "disabled" : ""}>
-          <span class="lv-num">WING ${i + 1} · ${s.wing.toUpperCase()}</span>
+          <span class="lv-num">PLATE ${i + 1} · ${s.wing.toUpperCase()}</span>
           <span class="lv-name">${locked ? "🔒 " : ""}${s.name}</span>
           <span class="lv-stars">${"★".repeat(stars)}${"☆".repeat(3 - stars)}</span>
           <span class="lv-meta">${s.diffs} differences · ${formatClock(s.seconds)}${save.best[s.id] ? ` · best ${save.best[s.id]}` : ""}</span>
@@ -86,8 +92,29 @@ export function showPause({ onResume, onRestart, onMap }) {
   wire(o, "[data-act='map']", onMap);
 }
 
-export function showResults({ round, scene, bonus, chainInfo, hasNext, onNext, onReplay, onMap }) {
+// Four suspects for the accusation: the true forger plus the next
+// three in the roster, rotated so the answer is never always first.
+export function suspectsFor(forger) {
+  const i = FORGERS.findIndex((f) => f.id === forger.id);
+  const picks = [0, 1, 3, 5].map((off) => FORGERS[(i + off) % FORGERS.length]);
+  return picks.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function showResults({ round, scene, bonus, chainInfo, hasNext, onNext, onReplay, onMap,
+                              forger, accusation, onAccuse }) {
   const stars = round.stars();
+  const accuseBlock = !round.won || !forger ? "" : accusation ? `
+    <p class="accuse-verdict">${accusation.correct
+      ? `🕵 <strong>${forger.name}</strong> unmasked! +500 bounty. “${forger.clue}”`
+      : `🕵 Not ${accusation.name} — it was <strong>${forger.name}</strong>. “${forger.clue}”`}</p>` : `
+    <h3>🕵 Name the forger of this plate (+500)</h3>
+    <p style="font-size:15px">One slip was a signature. Whose hand was it?</p>
+    <div class="mode-row">
+      ${suspectsFor(forger).map((f) => `
+        <button type="button" class="mode-btn" data-forger="${f.id}">
+          <strong>${f.name}</strong><span>${f.clue}</span>
+        </button>`).join("")}
+    </div>`;
   const o = openCard(`
     <h2>${round.won ? "✦ Wing Cleared!" : "🌒 The Moon Moved On…"}</h2>
     <h3>${scene.name} · ${round.mode.name}${chainInfo ? ` · ${chainInfo}` : ""}</h3>
@@ -101,6 +128,7 @@ export function showResults({ round, scene, bonus, chainInfo, hasNext, onNext, o
       <div class="hud-chip"><small>BEST STREAK</small><strong>🔥${round.bestStreak}</strong></div>
       ${bonus ? `<div class="hud-chip"><small>FINISH BONUS</small><strong>+${bonus}</strong></div>` : ""}
     </div>
+    ${accuseBlock}
     <ul class="diff-list">
       ${round.built.diffs.map((d) =>
         `<li>${round.found.has(d.id) ? "✓" : "✗"} ${d.text}</li>`).join("")}
@@ -113,4 +141,5 @@ export function showResults({ round, scene, bonus, chainInfo, hasNext, onNext, o
   if (hasNext) wire(o, "[data-act='next']", onNext);
   wire(o, "[data-act='replay']", onReplay);
   wire(o, "[data-act='map']", onMap);
+  if (onAccuse) wire(o, "[data-forger]", (d) => onAccuse(d.forger));
 }

@@ -5,7 +5,7 @@
 // each difference's mutation applied (see mutatedProps).
 
 import { makeRng } from "./rng.js";
-import { diffPlanFor } from "./scenes-data.js";
+import { diffPlanFor, forgerFor } from "./scenes-data.js";
 
 export const PANEL_W = 600;
 export const PANEL_H = 450;
@@ -68,7 +68,16 @@ export function buildScene(scene, levelIndex, seedOverride) {
   }
 
   const diffs = chooseDifferences(rng, props, diffPlanFor(scene, levelIndex));
-  return { scene, props, diffs };
+  // One slip is the forger's signature: the first slip of their trick
+  // kind (the plan guarantees one is planted). It glints under their
+  // lens spectrum and its text is the accusation clue.
+  const forger = forgerFor(levelIndex);
+  const signature = diffs.find((d) => d.kind === forger.trick) || diffs[0];
+  if (signature) {
+    signature.signature = true;
+    signature.text += " — the forger's signature slip";
+  }
+  return { scene, props, diffs, forger, signature };
 }
 
 function suitable(kind, prop) {
